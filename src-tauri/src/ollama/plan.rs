@@ -97,7 +97,10 @@ Understand the intent, then emit the English-field EditPlan schema below.
 - Do not copy few-shots. Do not invent text_overlay or concat.
 - Use source_video from context. Default output_name: video_editado.mp4. Default settings: 1080p / 30.
 - If the request is about cutting / trimming / first N / opening N / initial N / from A to B → type must be "cut". NEVER use concat for that.
-- concat ONLY when the user asks to join/merge two or more distinct video files by name/path. Never invent duplicate paths.
+- concat ONLY when the user asks to join/merge two or more distinct video files by name/path,
+  OR the Real request clearly names two or more media files to combine.
+  Copy the exact filenames/paths from the Real request into "videos". Never invent video1.mp4 / video2.mp4.
+  Wrong: videos=["video1.mp4","video2.mp4"] when the user said abc.mp4 and xyz.mkv.
 - text_overlay only when the user explicitly asks for on-screen text/caption/subtitle.
 
 ## Few-shots (reference only — do NOT copy into the real answer)
@@ -131,6 +134,10 @@ Output actions: [{"type":"cut","start_time":120,"end_time":240}]
 
 Input: join intro.mp4 and outro.mp4
 Output actions: [{"type":"concat","videos":["intro.mp4","outro.mp4"]}]
+
+Input: join abc.mp4 and xyz.mkv
+Output actions: [{"type":"concat","videos":["abc.mp4","xyz.mkv"]}]
+(wrong: video1.mp4 / video2.mp4)
 
 Input: add the text "End" at 10 seconds for 3 seconds
 Output actions: [{"type":"text_overlay","content":"End","start_time":10,"duration":3,"position":"bottom_center","font_size":24,"color":"#FFFFFF"}]
@@ -459,7 +466,37 @@ fn reconcile_actions_with_intent(
 
 fn repair_cut_times(prompt: &str, actions: Vec<EditAction>) -> Vec<EditAction> {
     let actions = repair_minute_clock_cut_scale(prompt, actions);
-    repair_dropped_range_start(prompt, actions)
+    let actions = repair_dropped_range_start(prompt, actions);
+    repair_concat_video_paths(prompt, actions)
+}
+
+/// Prefer real media paths from the prompt over hallucinated video1.mp4 names.
+fn repair_concat_video_paths(prompt: &str, actions: Vec<EditAction>) -> Vec<EditAction> {
+    let paths = heuristics::extract_media_paths(prompt);
+    if paths.len() < 2 {
+        return actions;
+    }
+    replace_concat_videos(actions, paths)
+}
+
+fn replace_concat_videos(actions: Vec<EditAction>, real: Vec<String>) -> Vec<EditAction> {
+    let mut changed = false;
+    let out: Vec<EditAction> = actions
+        .into_iter()
+        .map(|action| match action {
+            EditAction::Concat { videos } if videos != real => {
+                changed = true;
+                EditAction::Concat {
+                    videos: real.clone(),
+                }
+            }
+            other => other,
+        })
+        .collect();
+    if changed {
+        eprintln!("[ollama] repaired concat videos from prompt → {real:?}");
+    }
+    out
 }
 
 /// When the model collapses "from A to B" into "until B" (start_time=0), restore A.
@@ -592,23 +629,7 @@ fn prompt_suggests_cut(prompt: &str) -> bool {
 }
 
 fn prompt_suggests_concat(prompt: &str) -> bool {
-    let lower = normalize_intent(prompt);
-    [
-        "junt",
-        "concat",
-        "unir ",
-        "une ",
-        "merge",
-        "join ",
-        "combine ",
-        "stitch",
-        "anexar",
-        "fusionner",
-        "zusammenfuegen",
-        "zusammenfug",
-    ]
-    .iter()
-    .any(|k| lower.contains(k))
+    heuristics::suggests_concat(prompt)
 }
 
 fn prompt_suggests_text(prompt: &str) -> bool {
@@ -897,42 +918,7 @@ fn heuristic_cut(prompt: &str) -> Option<EditAction> {
 }
 
 fn heuristic_concat(prompt: &str) -> Option<EditAction> {
-    let lower = normalize_intent(prompt);
-    if !(lower.contains("junt")
-        || lower.contains("concat")
-        || lower.contains("unir ")
-        || lower.contains("une ")
-        || lower.contains("merge")
-        || lower.contains("join ")
-        || lower.contains("combine ")
-        || lower.contains("stitch"))
-    {
-        return None;
-    }
-
-    let mut videos = Vec::new();
-    for token in prompt.split_whitespace() {
-        let cleaned = token.trim_matches(|c: char| {
-            !c.is_alphanumeric()
-                && c != '.'
-                && c != '_'
-                && c != '-'
-                && c != '/'
-                && c != '\\'
-                && c != ':'
-        });
-        if cleaned.to_lowercase().ends_with(".mp4")
-            || cleaned.to_lowercase().ends_with(".mov")
-            || cleaned.to_lowercase().ends_with(".mkv")
-        {
-            videos.push(cleaned.to_string());
-        }
-    }
-    if videos.len() >= 2 {
-        Some(EditAction::Concat { videos })
-    } else {
-        None
-    }
+    heuristics::infer_concat(prompt).map(|videos| EditAction::Concat { videos })
 }
 
 fn heuristic_text(prompt: &str) -> Option<EditAction> {
@@ -1356,6 +1342,51 @@ mod tests {
                 assert_eq!(*end_time, 175.0);
             }
             other => panic!("expected cut, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn accepts_concat_when_two_files_named_without_verb() {
+        let prompt = "o video abc.mp4 e o xyz.mkv";
+        let raw = r#"{
+          "version": "1.0",
+          "source_video": "video_input.mp4",
+          "output_name": "video_editado.mp4",
+          "settings": { "resolution": "1080p", "fps": 30 },
+          "actions": [{
+            "type": "concat",
+            "videos": ["video1.mp4", "video2.mp4"]
+          }]
+        }"#;
+        let plan = parse_plan_flexible(raw, prompt, "video_input.mp4").unwrap();
+        assert_eq!(plan.actions.len(), 1);
+        match &plan.actions[0] {
+            EditAction::Concat { videos } => {
+                assert_eq!(videos, &vec!["abc.mp4".to_string(), "xyz.mkv".to_string()]);
+            }
+            other => panic!("expected concat, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn repairs_concat_hallucinated_filenames() {
+        let prompt = "juntar abc.mp4 e xyz.mkv";
+        let raw = r#"{
+          "version": "1.0",
+          "source_video": "video_input.mp4",
+          "output_name": "video_editado.mp4",
+          "settings": { "resolution": "1080p", "fps": 30 },
+          "actions": [{
+            "type": "concat",
+            "videos": ["video1.mp4", "video2.mp4"]
+          }]
+        }"#;
+        let plan = parse_plan_flexible(raw, prompt, "video_input.mp4").unwrap();
+        match &plan.actions[0] {
+            EditAction::Concat { videos } => {
+                assert_eq!(videos, &vec!["abc.mp4".to_string(), "xyz.mkv".to_string()]);
+            }
+            other => panic!("expected concat, got {other:?}"),
         }
     }
 }
