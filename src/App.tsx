@@ -1,89 +1,22 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
-import "./App.css";
-
-type OllamaStatus = {
-  ready: boolean;
-  model: string;
-  base_url: string;
-};
-
-type EditPlan = {
-  version: string;
-  source_video: string;
-  output_name: string;
-  settings: { resolution: string; fps: number };
-  actions: unknown[];
-};
+import { OllamaStatus } from "./types/ollama-status";
+import { EditPlan } from "./types/edit-plan";
+import { useOllama } from "./context/ollama";
+import { AiBootstrap } from "./components/ai-bootstrap";
+import { FileSelector } from "./components/file-selector";
 
 function App() {
-  const [status, setStatus] = useState<OllamaStatus | null>(null);
-  const [bootstrapError, setBootstrapError] = useState<string | null>(null);
+
   const [prompt, setPrompt] = useState(
     'Corta de 5 segundos até 18.5 e adiciona o texto "Início da Apresentação" no começo',
   );
-  const [sourceVideo, setSourceVideo] = useState("caminho/para/video_input.mp4");
+  const [sourceVideo, setSourceVideo] = useState<string | null>(null);
   const [plan, setPlan] = useState<EditPlan | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [booting, setBooting] = useState(true);
 
-  useEffect(() => {
-    let unlistenReady: (() => void) | undefined;
-    let unlistenError: (() => void) | undefined;
-    let unlistenStart: (() => void) | undefined;
-
-    async function setup() {
-      try {
-        const current = await invoke<OllamaStatus>("ollama_status");
-        setStatus(current);
-        if (current.ready) {
-          setBooting(false);
-        }
-      } catch (e) {
-        setBootstrapError(String(e));
-        setBooting(false);
-      }
-
-      unlistenStart = await listen("ollama://bootstrap-start", () => {
-        setBooting(true);
-        setBootstrapError(null);
-      });
-
-      unlistenReady = await listen<OllamaStatus>("ollama://ready", (event) => {
-        setStatus(event.payload);
-        setBooting(false);
-        setBootstrapError(null);
-      });
-
-      unlistenError = await listen<string>("ollama://error", (event) => {
-        setBootstrapError(event.payload);
-        setBooting(false);
-      });
-    }
-
-    setup();
-
-    return () => {
-      unlistenReady?.();
-      unlistenError?.();
-      unlistenStart?.();
-    };
-  }, []);
-
-  async function retryBootstrap() {
-    setBooting(true);
-    setBootstrapError(null);
-    try {
-      const next = await invoke<OllamaStatus>("ensure_ollama_ready");
-      setStatus(next);
-    } catch (e) {
-      setBootstrapError(String(e));
-    } finally {
-      setBooting(false);
-    }
-  }
+  const { setStatus, booting } = useOllama();
 
   async function generatePlan() {
     setLoading(true);
@@ -105,35 +38,11 @@ function App() {
   }
 
   return (
-    <main className="container editor">
-      <header className="header">
-        <h1>Ninja Editor</h1>
-        <p className="subtitle">Edição de vídeo por prompt · MVP</p>
-      </header>
+    <main className="flex flex-col gap-4 p-4 w-full h-full bg-zinc-800">
+      <AiBootstrap />
 
-      <section className="status-bar" aria-live="polite">
-        {booting && <span className="pill pending">Subindo Ollama + {status?.model ?? "qwen2.5:0.5b"}…</span>}
-        {!booting && status?.ready && (
-          <span className="pill ok">Ollama pronto · {status.model}</span>
-        )}
-        {!booting && bootstrapError && (
-          <span className="pill err">
-            Falha no bootstrap: {bootstrapError}{" "}
-            <button type="button" className="linkish" onClick={retryBootstrap}>
-              Tentar de novo
-            </button>
-          </span>
-        )}
-      </section>
-
-      <section className="panel">
-        <label htmlFor="source-video">Vídeo de origem</label>
-        <input
-          id="source-video"
-          value={sourceVideo}
-          onChange={(e) => setSourceVideo(e.currentTarget.value)}
-          placeholder="C:/videos/input.mp4"
-        />
+      <section className="grid grid-cols-2 gap-4">
+        <FileSelector value={sourceVideo} onChange={setSourceVideo} />
 
         <label htmlFor="prompt">Prompt</label>
         <textarea
