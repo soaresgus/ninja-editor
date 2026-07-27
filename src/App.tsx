@@ -6,12 +6,10 @@ import { useOllama } from "./context/ollama";
 import { AiBootstrap } from "./components/ai-bootstrap";
 import { FileSelector } from "./components/file-selector";
 import { VideoPlayer } from "./components/video-player";
+import { PromptField } from "./components/prompt-field";
 
 function App() {
-
-  const [prompt, setPrompt] = useState(
-    'Corta de 5 segundos até 18.5 e adiciona o texto "Início da Apresentação" no começo',
-  );
+  const [prompt, setPrompt] = useState('');
   const [sourceVideo, setSourceVideo] = useState<string | null>(null);
   const [plan, setPlan] = useState<EditPlan | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -43,24 +41,13 @@ function App() {
       <AiBootstrap />
 
       <section className="grid grid-cols-2 gap-4">
+        <PromptField value={prompt} onChange={setPrompt} onSend={generatePlan} />
+
         {sourceVideo ? (
           <VideoPlayer videoSrc={sourceVideo} />
         ) : (
           <FileSelector onChange={setSourceVideo} />
         )}
-
-        <label htmlFor="prompt">Prompt</label>
-        <textarea
-          id="prompt"
-          rows={4}
-          value={prompt}
-          onChange={(e) => setPrompt(e.currentTarget.value)}
-          placeholder='Ex.: Junta video1.mp4 e video2.mp4 e coloca "Fim" aos 10s'
-        />
-
-        <button type="button" onClick={generatePlan} disabled={loading || booting}>
-          {loading ? "Gerando contrato…" : "Gerar contrato JSON"}
-        </button>
       </section>
 
       {error && (

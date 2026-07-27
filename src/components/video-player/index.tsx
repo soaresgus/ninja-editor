@@ -26,6 +26,14 @@ export function VideoPlayer({ videoSrc: videoSrcProp }: VideoPlayerProps) {
         videoRef.current?.pause()
     }, [videoRef])
 
+    const handleTogglePlayPause = useCallback(() => {
+        if (playing) {
+            return handlePause()
+        }
+
+        return handlePlay()
+    }, [playing, handlePause, handlePlay])
+
     const handleSkipForward = useCallback(() => {
         if (videoRef.current) {
             videoRef.current.currentTime += 10
@@ -86,8 +94,8 @@ export function VideoPlayer({ videoSrc: videoSrcProp }: VideoPlayerProps) {
     if (!videoSrc) return null
 
     return (
-        <div className="relative min-h-64 max-w-2xl bg-black rounded-md block w-full aspect-video object-cover group">
-            <video src={videoSrc} className="w-full h-full object-cover" ref={videoRef} onPlay={handlePlay} onPause={handlePause} onTimeUpdate={handleTimeUpdate} />
+        <div className="relative min-h-64 bg-black rounded-md block w-full aspect-video object-cover group">
+            <video src={videoSrc} className="w-full h-full object-cover" ref={videoRef} onClick={handleTogglePlayPause} onPlay={handlePlay} onPause={handlePause} onTimeUpdate={handleTimeUpdate} onContextMenu={(event) => event.preventDefault()} />
             <div className="absolute bottom-0 left-0 right-0 bg-black/50 text-white text-sm opacity-0 group-hover:opacity-100 transition-opacity duration-300">
                 <div>
                     <Slider value={[progress]} onValueChange={handleTimeChange} max={videoRef.current?.duration ?? 0} min={0} step={1} orientation="horizontal" />
