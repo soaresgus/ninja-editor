@@ -1,4 +1,5 @@
 pub mod client;
+pub mod heuristics;
 pub mod plan;
 pub mod sidecar;
 
