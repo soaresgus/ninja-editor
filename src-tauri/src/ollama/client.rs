@@ -82,11 +82,10 @@ pub async fn ensure_model(model: &str) -> Result<(), String> {
     Ok(())
 }
 
-pub async fn chat_json_schema(
+pub async fn chat_json_schema_messages(
     model: &str,
-    system: &str,
-    user: &str,
     format: serde_json::Value,
+    messages: Vec<serde_json::Value>,
 ) -> Result<String, String> {
     let client = reqwest::Client::builder()
         .timeout(Duration::from_secs(120))
@@ -99,12 +98,9 @@ pub async fn chat_json_schema(
         "format": format,
         "options": {
             "temperature": 0.0,
-            "num_predict": 512
+            "num_predict": 768
         },
-        "messages": [
-            { "role": "system", "content": system },
-            { "role": "user", "content": user }
-        ]
+        "messages": messages
     });
 
     let res = client

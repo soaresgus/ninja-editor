@@ -160,6 +160,7 @@ function App() {
         <section className="panel">
           <h2>Contrato FFmpeg</h2>
           <pre className="json">{JSON.stringify(plan, null, 2)}</pre>
+          <button type="button" onClick={() => navigator.clipboard.writeText(JSON.stringify(plan, null, 2))}>Copiar</button>
         </section>
       )}
     </main>
