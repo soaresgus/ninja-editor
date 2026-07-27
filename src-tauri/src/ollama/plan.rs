@@ -101,7 +101,11 @@ Understand the intent, then emit the English-field EditPlan schema below.
   OR the Real request clearly names two or more media files to combine.
   Copy the exact filenames/paths from the Real request into "videos". Never invent video1.mp4 / video2.mp4.
   Wrong: videos=["video1.mp4","video2.mp4"] when the user said abc.mp4 and xyz.mkv.
-- text_overlay only when the user explicitly asks for on-screen text/caption/subtitle.
+- text_overlay when the user asks for on-screen text/caption/subtitle/legenda (any language).
+  Use the exact words from the request as content (quoted or after "escrito"/"text").
+  Convert mm:ss start times to seconds. Map "bottom/debaixo" → position bottom_center.
+  Never use concat for a text-only request.
+  Wrong: inventing concat when the user asked to insert text.
 
 ## Few-shots (reference only — do NOT copy into the real answer)
 Input: cut the first 30 seconds
@@ -141,6 +145,10 @@ Output actions: [{"type":"concat","videos":["abc.mp4","xyz.mkv"]}]
 
 Input: add the text "End" at 10 seconds for 3 seconds
 Output actions: [{"type":"text_overlay","content":"End","start_time":10,"duration":3,"position":"bottom_center","font_size":24,"color":"#FFFFFF"}]
+
+Input: insert text Bom dia at 2:30 for 5 seconds at the bottom, font size 22, color #000000
+Output actions: [{"type":"text_overlay","content":"Bom dia","start_time":150,"duration":5,"position":"bottom_center","font_size":22,"color":"#000000"}]
+(wrong: concat)
 "##;
 
 fn response_schema() -> Value {
@@ -434,31 +442,60 @@ fn reconcile_actions_with_intent(
     if wants_cut && !has_cut {
         mismatches.push("request asks for a cut/trim, but JSON has no \"cut\"".to_string());
     }
+    if wants_text && !has_text {
+        mismatches.push(
+            "request asks for on-screen text, but JSON has no \"text_overlay\"".to_string(),
+        );
+    }
+    if wants_concat && !has_concat {
+        mismatches.push(
+            "request asks to join/concat videos, but JSON has no \"concat\"".to_string(),
+        );
+    }
 
-    // If we can fix locally (heuristic cut available and type is wrong), repair.
     if !mismatches.is_empty() {
+        let text_from_prompt = heuristic_text(prompt);
+        let concat_from_prompt = heuristic_concat(prompt);
+
+        let mut repaired: Vec<EditAction> = actions
+            .into_iter()
+            .filter(|a| match a {
+                EditAction::Cut { .. } => wants_cut || cut_from_prompt.is_some(),
+                EditAction::Concat { .. } => wants_concat,
+                EditAction::TextOverlay { .. } => wants_text,
+            })
+            .collect();
+
         if let Some(cut) = cut_from_prompt {
-            let mut repaired: Vec<EditAction> = actions
-                .into_iter()
-                .filter(|a| match a {
-                    EditAction::Cut { .. } => true,
-                    EditAction::Concat { .. } => wants_concat,
-                    EditAction::TextOverlay { .. } => wants_text,
-                })
-                .collect();
             if !repaired.iter().any(|a| matches!(a, EditAction::Cut { .. })) {
                 repaired.insert(0, cut);
             }
-            if repaired.is_empty() {
-                return Err(mismatches.join("; "));
-            }
-            eprintln!(
-                "[ollama] reconciled actions with request intent ({})",
-                mismatches.join("; ")
-            );
-            return Ok(repair_cut_times(prompt, repaired));
         }
-        return Err(mismatches.join("; "));
+        if let Some(text) = text_from_prompt {
+            if !repaired
+                .iter()
+                .any(|a| matches!(a, EditAction::TextOverlay { .. }))
+            {
+                repaired.push(text);
+            }
+        }
+        if let Some(concat) = concat_from_prompt {
+            if !repaired
+                .iter()
+                .any(|a| matches!(a, EditAction::Concat { .. }))
+            {
+                repaired.push(concat);
+            }
+        }
+
+        if repaired.is_empty() {
+            return Err(mismatches.join("; "));
+        }
+        eprintln!(
+            "[ollama] reconciled actions with request intent ({})",
+            mismatches.join("; ")
+        );
+        return Ok(repair_cut_times(prompt, repaired));
     }
 
     Ok(repair_cut_times(prompt, actions))
@@ -633,21 +670,7 @@ fn prompt_suggests_concat(prompt: &str) -> bool {
 }
 
 fn prompt_suggests_text(prompt: &str) -> bool {
-    let lower = normalize_intent(prompt);
-    lower.contains("texto")
-        || lower.contains("legenda")
-        || lower.contains("overlay")
-        || lower.contains("escrev")
-        || lower.contains("caption")
-        || lower.contains("subtitle")
-        || lower.contains("title text")
-        || lower.contains("add text")
-        || lower.contains("put text")
-        || lower.contains("texto en")
-        || lower.contains("sous-titre")
-        || lower.contains("untertitel")
-        || prompt.contains('"')
-        || prompt.contains('“')
+    heuristics::suggests_text(prompt)
 }
 
 fn normalize_intent(prompt: &str) -> String {
@@ -922,73 +945,14 @@ fn heuristic_concat(prompt: &str) -> Option<EditAction> {
 }
 
 fn heuristic_text(prompt: &str) -> Option<EditAction> {
-    let lower = normalize_intent(prompt);
-    if !(lower.contains("texto")
-        || lower.contains("legenda")
-        || lower.contains("overlay")
-        || lower.contains("escrev")
-        || lower.contains("adicion")
-        || lower.contains("caption")
-        || lower.contains("subtitle")
-        || lower.contains("add text")
-        || lower.contains("put text")
-        || lower.contains("title text"))
-    {
-        if !prompt.contains('"') && !prompt.contains('“') {
-            return None;
-        }
-    }
-
-    let content = extract_quoted(prompt)?;
-    let times = extract_timestamps(prompt);
-    let start_time = times.first().copied().unwrap_or(0.0);
-    Some(EditAction::TextOverlay {
-        content,
-        start_time,
-        duration: 3.0,
-        position: default_position(),
-        font_size: default_font_size(),
-        color: default_color(),
+    heuristics::infer_text_overlay(prompt).map(|t| EditAction::TextOverlay {
+        content: t.content,
+        start_time: t.start_time,
+        duration: t.duration,
+        position: t.position,
+        font_size: t.font_size,
+        color: t.color,
     })
-}
-
-fn extract_quoted(prompt: &str) -> Option<String> {
-    for (open, close) in [('"', '"'), ('“', '”'), ('\'', '\'')] {
-        if let Some(start) = prompt.find(open) {
-            let rest = &prompt[start + open.len_utf8()..];
-            if let Some(end) = rest.find(close) {
-                let value = rest[..end].trim();
-                if !value.is_empty() {
-                    return Some(value.to_string());
-                }
-            }
-        }
-    }
-    None
-}
-
-fn extract_timestamps(prompt: &str) -> Vec<f64> {
-    let mut times = Vec::new();
-    let mut current = String::new();
-
-    let push_current = |current: &mut String, times: &mut Vec<f64>| {
-        if !current.is_empty() {
-            if let Some(t) = parse_timestamp(current) {
-                times.push(t);
-            }
-            current.clear();
-        }
-    };
-
-    for ch in prompt.chars() {
-        if ch.is_ascii_digit() || ch == ':' || ch == '.' || ch == ',' {
-            current.push(ch);
-        } else {
-            push_current(&mut current, &mut times);
-        }
-    }
-    push_current(&mut current, &mut times);
-    times
 }
 
 fn strip_code_fence(s: &str) -> &str {
@@ -1387,6 +1351,41 @@ mod tests {
                 assert_eq!(videos, &vec!["abc.mp4".to_string(), "xyz.mkv".to_string()]);
             }
             other => panic!("expected concat, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn repairs_concat_hallucination_on_text_overlay_prompt() {
+        let prompt = "Insira um texto escrito Bom dia em 2:30 com 5 segundos de duração, na parte debaixo da tela, com o tamanho da fonte 22 e cor #00000";
+        let raw = r#"{
+          "version": "1.0",
+          "source_video": "caminho/para/video_input.mp4",
+          "output_name": "video_editado.mp4",
+          "settings": { "resolution": "1080p", "fps": 30 },
+          "actions": [{
+            "type": "concat",
+            "videos": ["video_input.mp4", "video_end_1.mp4"]
+          }]
+        }"#;
+        let plan = parse_plan_flexible(raw, prompt, "caminho/para/video_input.mp4").unwrap();
+        assert_eq!(plan.actions.len(), 1);
+        match &plan.actions[0] {
+            EditAction::TextOverlay {
+                content,
+                start_time,
+                duration,
+                position,
+                font_size,
+                color,
+            } => {
+                assert_eq!(content, "Bom dia");
+                assert_eq!(*start_time, 150.0);
+                assert_eq!(*duration, 5.0);
+                assert_eq!(position, "bottom_center");
+                assert_eq!(*font_size, 22);
+                assert_eq!(color, "#000000");
+            }
+            other => panic!("expected text_overlay, got {other:?}"),
         }
     }
 }

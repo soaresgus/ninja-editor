@@ -154,7 +154,7 @@ Fluxo **Ollama-first**:
 4. Parse/validação do JSON do modelo; mensagens de erro de validação (usadas no retry) em **inglês**.
 5. Plano válido do modelo **não** é sobrescrito por heurística.
 6. Se inválido → 1 retry com erros de validação na conversa.
-7. Heurísticas em `heuristics/` só como **rede curta / último recurso** (JSON irrecuperável) ou gaps pontuais (ex.: `cut` sem `end_time`) — **não** são o motor principal. Inclui padrão estrutural estreito (`número + unidade + sinal de prefixo`, ex. *“3 minutos iniciais”*) e concat por ≥2 paths de mídia no prompt (ex. *abc.mp4* + *xyz.mkv*), corrigindo nomes inventados pelo modelo.
+7. Heurísticas em `heuristics/` só como **rede curta / último recurso** (JSON irrecuperável) ou gaps pontuais (ex.: `cut` sem `end_time`) — **não** são o motor principal. Inclui cut estrutural, concat por ≥2 paths, e `text_overlay` (conteúdo/tempo/estilo) quando o modelo alucina outro tipo.
 
 **Limite conhecido (MVP):**
 
