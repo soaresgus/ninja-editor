@@ -5,6 +5,7 @@ import { EditPlan } from "./types/edit-plan";
 import { useOllama } from "./context/ollama";
 import { AiBootstrap } from "./components/ai-bootstrap";
 import { FileSelector } from "./components/file-selector";
+import { VideoPlayer } from "./components/video-player";
 
 function App() {
 
@@ -38,11 +39,15 @@ function App() {
   }
 
   return (
-    <main className="flex flex-col gap-4 p-4 w-full h-full bg-zinc-800">
+    <main className="flex flex-col gap-4 p-4 w-full h-full bg-background text-foreground">
       <AiBootstrap />
 
       <section className="grid grid-cols-2 gap-4">
-        <FileSelector value={sourceVideo} onChange={setSourceVideo} />
+        {sourceVideo ? (
+          <VideoPlayer videoSrc={sourceVideo} />
+        ) : (
+          <FileSelector onChange={setSourceVideo} />
+        )}
 
         <label htmlFor="prompt">Prompt</label>
         <textarea
