@@ -54,6 +54,7 @@ pub fn run() {
     let ollama_state: SharedOllamaState = Arc::new(OllamaState::default());
 
     tauri::Builder::default()
+        .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_shell::init())
         .plugin(tauri_plugin_opener::init())
         .manage(ollama_state.clone())
