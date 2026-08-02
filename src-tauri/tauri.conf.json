@@ -13,12 +13,18 @@
     "windows": [
       {
         "title": "Ninja Editor",
-        "width": 880,
-        "height": 720
+        "width": 1080,
+        "height": 540,
+        "resizable": false,
+        "maximizable": false,
+        "minWidth": 1080,
+        "minHeight": 540,
+        "maxWidth": 1080,
+        "maxHeight": 540
       }
     ],
     "security": {
-      "csp": "default-src 'self' ipc: http://ipc.localhost; media-src 'self' asset: http://asset.localhost https://asset.localhost blob:; img-src 'self' asset: http://asset.localhost https://asset.localhost data: blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; connect-src 'self' ipc: http://ipc.localhost http://127.0.0.1:11434 ws://localhost:1420 ws://localhost:1421 http://localhost:1420",
+      "csp": "default-src 'self' ipc: http://ipc.localhost; media-src 'self' asset: http://asset.localhost https://asset.localhost blob:; img-src 'self' asset: http://asset.localhost https://asset.localhost data: blob:; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; connect-src 'self' ipc: http://ipc.localhost http://asset.localhost https://asset.localhost asset: http://127.0.0.1:11434 ws://localhost:1420 ws://localhost:1421 http://localhost:1420",
       "assetProtocol": {
         "enable": true,
         "scope": ["$HOME/**", "$DOCUMENT/**", "$DOWNLOAD/**", "$DESKTOP/**", "$VIDEO/**", "**"]

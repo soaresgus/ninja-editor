@@ -3,19 +3,21 @@ import { invoke } from "@tauri-apps/api/core";
 import { OllamaStatus } from "./types/ollama-status";
 import { EditPlan } from "./types/edit-plan";
 import { useOllama } from "./context/ollama";
+import { useVideo } from "./context/video";
 import { AiBootstrap } from "./components/ai-bootstrap";
 import { FileSelector } from "./components/file-selector";
 import { VideoPlayer } from "./components/video-player";
 import { PromptField } from "./components/prompt-field";
+import { Timeline } from "./components/timeline";
 
 function App() {
   const [prompt, setPrompt] = useState('');
-  const [sourceVideo, setSourceVideo] = useState<string | null>(null);
   const [plan, setPlan] = useState<EditPlan | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
 
   const { setStatus, booting } = useOllama();
+  const { sourceVideo, setSourceVideo } = useVideo();
 
   async function generatePlan() {
     setLoading(true);
@@ -27,10 +29,12 @@ function App() {
         sourceVideo,
       });
       setPlan(result);
+      console.log('plan', result);
       const next = await invoke<OllamaStatus>("ollama_status");
       setStatus(next);
     } catch (e) {
       setError(String(e));
+      console.error('error', e);
     } finally {
       setLoading(false);
     }
@@ -41,29 +45,16 @@ function App() {
       <AiBootstrap />
 
       <section className="grid grid-cols-2 gap-4">
-        <PromptField value={prompt} onChange={setPrompt} onSend={generatePlan} />
+        <PromptField value={prompt} onChange={setPrompt} onSend={generatePlan} disabled={loading || booting || !sourceVideo} isLoading={loading} />
 
         {sourceVideo ? (
-          <VideoPlayer videoSrc={sourceVideo} />
+          <VideoPlayer />
         ) : (
           <FileSelector onChange={setSourceVideo} />
         )}
       </section>
 
-      {error && (
-        <section className="panel error">
-          <h2>Erro</h2>
-          <pre>{error}</pre>
-        </section>
-      )}
-
-      {plan && (
-        <section className="panel">
-          <h2>Contrato FFmpeg</h2>
-          <pre className="json">{JSON.stringify(plan, null, 2)}</pre>
-          <button type="button" onClick={() => navigator.clipboard.writeText(JSON.stringify(plan, null, 2))}>Copiar</button>
-        </section>
-      )}
+      <Timeline />
     </main>
   );
 }
