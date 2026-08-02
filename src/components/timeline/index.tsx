@@ -1,8 +1,10 @@
 import { useVideo } from "@/context/video"
 import { getVideoFrames, VideoFrameCapture } from "@/helpers/file";
 import { formatTime } from "@/helpers/time"
-import { DotIcon } from "lucide-react";
+import { DotIcon, FilePlayIcon, ScissorsIcon, TextIcon } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { Button } from "../ui/button";
+import { Tooltip, TooltipContent, TooltipTrigger } from "../ui/tooltip";
 
 export function Timeline() {
     const [videoFrames, setVideoFrames] = useState<VideoFrameCapture[]>([]);
@@ -51,7 +53,6 @@ export function Timeline() {
             ? Math.min(1, Math.max(0, progress / effectiveDuration)) * timelineWidth
             : 0;
 
-    // Keep the playhead in view as progress (or scrub) moves.
     useEffect(() => {
         const scroller = scrollRef.current;
         const track = trackRef.current;
@@ -130,6 +131,42 @@ export function Timeline() {
 
     return (
         <div ref={scrollRef} className="h-full w-full bg-zinc-600 px-4 py-2 rounded-md overflow-auto">
+            <div className="flex-1 flex gap-2 mb-2">
+                <Tooltip>
+                    <TooltipTrigger render={
+                        <Button variant="outline">
+                            <ScissorsIcon size={18} className="text-zinc-400" />
+                        </Button>
+                    }>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                        <p>Corte</p>
+                    </TooltipContent>
+                </Tooltip>
+                <Tooltip>
+                    <TooltipTrigger render={
+                        <Button variant="outline">
+                            <TextIcon size={18} className="text-zinc-400" />
+                        </Button>
+                    }>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                        <p>Inserir texto</p>
+                    </TooltipContent>
+                </Tooltip>
+                <Tooltip>
+                    <TooltipTrigger render={
+                        <Button variant="outline">
+                            <FilePlayIcon size={18} className="text-zinc-400" />
+                        </Button>
+                    }>
+                    </TooltipTrigger>
+                    <TooltipContent>
+                        <p>Adicionar vídeo</p>
+                    </TooltipContent>
+                </Tooltip>
+            </div>
+
             <div
                 ref={trackRef}
                 className="relative flex flex-col h-full"
@@ -155,7 +192,6 @@ export function Timeline() {
                     </div>
                 </div>
 
-                <div className="flex-1">{/* Funções (corte, texto, etc)*/}</div>
                 <div className="relative h-5 w-full shrink-0">
                     {uniqueRulerMarks.map((mark) => {
                         const left =
